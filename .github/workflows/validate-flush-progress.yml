@@ -25,7 +25,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: b8fa9400f195e24afa29390921c5bf8c551bd06f
+          ref: 96b1b755cecf035e4709492279de65ad91b2126b
           fetch-depth: 0
           persist-credentials: false
       - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973
@@ -45,7 +45,7 @@ jobs:
           cat baseline.log
           test "$status" -ne 0
           grep -q 'failed flush kept draining callback events' baseline.log
-          git restore --source=b8fa9400f195e24afa29390921c5bf8c551bd06f -- lib/posthog/client.rb lib/posthog/send_worker.rb
+          git restore --source=96b1b755cecf035e4709492279de65ad91b2126b -- lib/posthog/client.rb lib/posthog/send_worker.rb
       - name: Focused flush regressions
         run: bundle exec rspec spec/posthog/flush_failure_spec.rb spec/posthog/send_worker_spec.rb spec/posthog/client_spec.rb
       - name: Full suite
