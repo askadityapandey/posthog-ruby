@@ -1,0 +1,61 @@
+name: Validate callback failure flush
+on:
+  push:
+    branches: [validation/flush-progress]
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - ruby: '3.2'
+            gemfile: Gemfile
+          - ruby: '3.4'
+            gemfile: Gemfile
+          - ruby: '3.4'
+            gemfile: gemfiles/otel.gemfile
+    env:
+      BUNDLE_GEMFILE: ${{ matrix.gemfile }}
+      RAILS_ENV: test
+      GH_ACTIONS_UNIT_TESTS: 1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: b8fa9400f195e24afa29390921c5bf8c551bd06f
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973
+        with:
+          ruby-version: ${{ matrix.ruby }}
+          bundler: 4.0.13
+          bundler-cache: true
+      - name: Reproduce unbounded callback drain
+        if: matrix.ruby == '3.4' && matrix.gemfile == 'Gemfile'
+        shell: bash
+        run: |
+          git restore --source=9a88daff64573be45a150a482f51426f5464a361 -- lib/posthog/client.rb lib/posthog/send_worker.rb
+          set +e
+          bundle exec rspec spec/posthog/flush_failure_spec.rb > baseline.log 2>&1
+          status=$?
+          set -e
+          cat baseline.log
+          test "$status" -ne 0
+          grep -q 'failed flush kept draining callback events' baseline.log
+          git restore --source=b8fa9400f195e24afa29390921c5bf8c551bd06f -- lib/posthog/client.rb lib/posthog/send_worker.rb
+      - name: Focused flush regressions
+        run: bundle exec rspec spec/posthog/flush_failure_spec.rb spec/posthog/send_worker_spec.rb spec/posthog/client_spec.rb
+      - name: Full suite
+        run: bundle exec rspec
+      - name: Lint
+        if: matrix.ruby == '3.4' && matrix.gemfile == 'Gemfile'
+        run: bundle exec rubocop
+      - name: Public API snapshot
+        if: matrix.ruby == '3.4' && matrix.gemfile == 'Gemfile'
+        run: bundle exec rake public_api:check
+      - name: Build core gem
+        if: matrix.ruby == '3.4' && matrix.gemfile == 'Gemfile'
+        run: gem build posthog-ruby.gemspec
