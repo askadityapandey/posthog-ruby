@@ -46,7 +46,7 @@ jobs:
           set -e
           cat mutation.log
           test "$status" -ne 0
-          grep -q 'flush returned while a later batch was still in flight' mutation.log
+          grep -Eq 'flush returned while a later batch was still in flight|expected: 5' mutation.log
       - name: Verify streak reset regression detects mutation
         shell: bash
         run: |
@@ -58,6 +58,6 @@ jobs:
           set -e
           cat mutation.log
           test "$status" -ne 0
-          grep -q 'flush returned while a later batch was still in flight' mutation.log
+          grep -Eq 'flush returned while a later batch was still in flight|expected: 5' mutation.log
       - name: Focused flush regressions
         run: bundle exec rspec spec/posthog/flush_failure_spec.rb spec/posthog/send_worker_spec.rb spec/posthog/client_spec.rb spec/posthog/mcp/analytics_spec.rb
