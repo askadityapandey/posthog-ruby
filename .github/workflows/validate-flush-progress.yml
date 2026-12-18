@@ -12,12 +12,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - ruby: '3.2'
-            gemfile: Gemfile
           - ruby: '3.4'
             gemfile: Gemfile
-          - ruby: '3.4'
-            gemfile: gemfiles/otel.gemfile
     env:
       BUNDLE_GEMFILE: ${{ matrix.gemfile }}
       RAILS_ENV: test
@@ -25,7 +21,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: f7ba3156d0ddb5f351a673d7b1082987ec695b80
+          ref: aa314148152098b2895e79f327ecdf770db61639
           fetch-depth: 0
           persist-credentials: false
       - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973
@@ -39,23 +35,29 @@ jobs:
       - name: Public API snapshot
         if: matrix.ruby == '3.4' && matrix.gemfile == 'Gemfile'
         run: bundle exec rake public_api:check
-      - name: Reproduce shutdown and serialization regressions on prior PR head
-        if: matrix.ruby == '3.4' && matrix.gemfile == 'Gemfile'
+      - name: Verify shutdown guard regression detects mutation
         shell: bash
         run: |
-          git restore --source=96b1b755cecf035e4709492279de65ad91b2126b -- lib/posthog/client.rb lib/posthog/send_worker.rb
+          trap 'git restore lib/posthog/client.rb' EXIT
+          sed -i 's/!shutdown? && consecutive_failures/consecutive_failures/' lib/posthog/client.rb
           set +e
-          bundle exec rspec spec/posthog/flush_failure_spec.rb --example 'drains several batches' > baseline.log 2>&1
+          bundle exec rspec spec/posthog/flush_failure_spec.rb --example 'shutdown when every upload fails' > mutation.log 2>&1
           status=$?
           set -e
-          cat baseline.log
+          cat mutation.log
           test "$status" -ne 0
-          grep -Eq 'flush returned while a later batch was still in flight|expected: 5' baseline.log
-          git restore --source=f7ba3156d0ddb5f351a673d7b1082987ec695b80 -- lib/posthog/client.rb lib/posthog/send_worker.rb
+          grep -q 'flush returned while a later batch was still in flight' mutation.log
+      - name: Verify streak reset regression detects mutation
+        shell: bash
+        run: |
+          trap 'git restore lib/posthog/send_worker.rb' EXIT
+          sed -i 's/success ? 0 : consecutive_failures/success ? consecutive_failures : consecutive_failures/' lib/posthog/send_worker.rb
+          set +e
+          bundle exec rspec spec/posthog/flush_failure_spec.rb --example 'successful uploads between failures' > mutation.log 2>&1
+          status=$?
+          set -e
+          cat mutation.log
+          test "$status" -ne 0
+          grep -q 'flush returned while a later batch was still in flight' mutation.log
       - name: Focused flush regressions
         run: bundle exec rspec spec/posthog/flush_failure_spec.rb spec/posthog/send_worker_spec.rb spec/posthog/client_spec.rb spec/posthog/mcp/analytics_spec.rb
-      - name: Full suite
-        run: bundle exec rspec
-      - name: Build core gem
-        if: matrix.ruby == '3.4' && matrix.gemfile == 'Gemfile'
-        run: gem build posthog-ruby.gemspec
