@@ -1,0 +1,42 @@
+name: Validate out-of-call MCP identity
+on:
+  push:
+    branches: [validation/mcp-identity]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        ruby: ['3.2', '3.4']
+    env:
+      RAILS_ENV: test
+      GH_ACTIONS_UNIT_TESTS: 1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 14c67f4ae62a3ee4eca7ef9f5f167bb8174e2c6f
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        with:
+          ruby-version: ${{ matrix.ruby }}
+          bundler: 4.0.13
+          bundler-cache: true
+      - name: Reproduce stale connection identity on unchanged main
+        run: |
+          git restore --source=a7f027e -- lib/posthog/mcp/analytics.rb
+          set +e
+          bundle exec rspec spec/posthog/mcp/identity_switch_spec.rb -e 'out-of-call capture anonymous after an echoed handle' > baseline.log 2>&1
+          status=$?
+          set -e
+          cat baseline.log
+          test "$status" -ne 0
+          grep -q '3 examples, 3 failures' baseline.log
+          git restore --source=14c67f4ae62a3ee4eca7ef9f5f167bb8174e2c6f -- lib/posthog/mcp/analytics.rb
+      - run: bundle exec rspec
+      - run: bundle exec rubocop
+      - run: bundle exec rake public_api:check
