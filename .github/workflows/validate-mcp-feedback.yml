@@ -1,0 +1,64 @@
+name: Validate MCP identity review fixes
+on:
+  push:
+    branches: [validation/mcp-feedback]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        ruby: ['3.2', '3.4']
+    env:
+      RAILS_ENV: test
+      GH_ACTIONS_UNIT_TESTS: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 93ba807cae38fb8cb5af0d0951666c6be9902165
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973
+        with:
+          ruby-version: ${{ matrix.ruby }}
+          bundler: 4.0.13
+          bundler-cache: true
+      - name: Reproduce the compatibility regression on the previous PR head
+        run: |
+          git restore --source=212069e06d2c995a90b9b40339f58935915f79a6 -- lib/posthog/mcp/analytics.rb lib/posthog/mcp/identity.rb lib/posthog/mcp/instrumentation.rb
+          set +e
+          bundle exec rspec spec/posthog/mcp/identity_switch_spec.rb -e 'preserves identified custom captures' > compatibility.log 2>&1
+          status=$?
+          set -e
+          cat compatibility.log
+          test "$status" -ne 0
+          grep -q '6 examples, 6 failures' compatibility.log
+      - name: Reproduce the original leak on unchanged main
+        run: |
+          git restore --source=a7f027e4e9784f59700f168301705f9c5743d7a9 -- lib/posthog/mcp/analytics.rb lib/posthog/mcp/identity.rb lib/posthog/mcp/instrumentation.rb
+          set +e
+          bundle exec rspec spec/posthog/mcp/identity_switch_spec.rb -e 'keeps an out-of-call capture anonymous after an echoed handle' > leak.log 2>&1
+          status=$?
+          set -e
+          cat leak.log
+          test "$status" -ne 0
+          grep -q '3 examples, 3 failures' leak.log
+          git restore --source=93ba807cae38fb8cb5af0d0951666c6be9902165 -- lib/posthog/mcp/analytics.rb lib/posthog/mcp/identity.rb lib/posthog/mcp/instrumentation.rb
+      - run: bundle exec rspec
+      - name: Verify same-account re-entry tests detect broken cache deletion
+        run: |
+          set +e
+          bundle exec ruby -Ilib -Ispec -rposthog -rposthog/mcp -rrspec/core -e '
+            PostHog::MCP::IdentityCache.prepend(Module.new { def delete(_session_id); end })
+            exit RSpec::Core::Runner.run(["spec/posthog/mcp/identity_switch_spec.rb", "-e", "drops cached properties and groups for the same account"])
+          ' > mutation.log 2>&1
+          status=$?
+          set -e
+          cat mutation.log
+          test "$status" -ne 0
+          grep -q '2 examples, 2 failures' mutation.log
+      - run: bundle exec rubocop
+      - run: bundle exec rake public_api:check
