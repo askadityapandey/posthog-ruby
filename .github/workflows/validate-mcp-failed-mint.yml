@@ -1,0 +1,50 @@
+name: Validate failed handle identity regressions
+on:
+  push:
+    branches: [validation/mcp-failed-mint]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        ruby: ['3.2', '3.4']
+    env:
+      RAILS_ENV: test
+      GH_ACTIONS_UNIT_TESTS: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: d1aa95e77903ba134e489b8201ae34958a66af50
+          persist-credentials: false
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973
+        with:
+          ruby-version: ${{ matrix.ruby }}
+          bundler: 4.0.13
+          bundler-cache: true
+      - name: Check both initialized-connection failing-tool cases
+        run: bundle exec rspec spec/posthog/mcp/identity_switch_spec.rb -e 'clears a previously initialized connection when a failing handle-minting tool'
+      - name: Verify both tests catch removal of provisional cache deletion
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path('lib/posthog/mcp/instrumentation.rb')
+          source = path.read_text()
+          deletion = '          @data.identified_sessions.delete(session_id) unless actor\n'
+          assert source.count(deletion) == 1
+          path.write_text(source.replace(deletion, '', 1))
+          PY
+          set +e
+          bundle exec rspec spec/posthog/mcp/identity_switch_spec.rb -e 'clears a previously initialized connection when a failing handle-minting tool' > mutation.log 2>&1
+          status=$?
+          set -e
+          cat mutation.log
+          git restore -- lib/posthog/mcp/instrumentation.rb
+          test "$status" -ne 0
+          grep -q '2 examples, 2 failures' mutation.log
+      - run: bundle exec rspec
+      - run: bundle exec rubocop
+      - run: bundle exec rake public_api:check
