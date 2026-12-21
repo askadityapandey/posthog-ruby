@@ -18,7 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 93ba807cae38fb8cb5af0d0951666c6be9902165
+          ref: 0a12f8c032cf0a9897e1f7d802b1d62007deb58e
           fetch-depth: 0
           persist-credentials: false
       - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973
@@ -46,7 +46,7 @@ jobs:
           cat leak.log
           test "$status" -ne 0
           grep -q '3 examples, 3 failures' leak.log
-          git restore --source=93ba807cae38fb8cb5af0d0951666c6be9902165 -- lib/posthog/mcp/analytics.rb lib/posthog/mcp/identity.rb lib/posthog/mcp/instrumentation.rb
+          git restore --source=0a12f8c032cf0a9897e1f7d802b1d62007deb58e -- lib/posthog/mcp/analytics.rb lib/posthog/mcp/identity.rb lib/posthog/mcp/instrumentation.rb
       - run: bundle exec rspec
       - name: Verify same-account re-entry tests detect broken cache deletion
         run: |
